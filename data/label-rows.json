@@ -1,0 +1,8 @@
+[
+  {"row": 1, "drug": "sertraline", "brand": "Золофт", "field": "atc", "key": "atc", "label": "Код АТХ", "value": "N06AB06", "fragment": "zoloft-atc-v2"},
+  {"row": 2, "drug": "escitalopram", "brand": "Ципралекс", "field": "atc", "key": "atc", "label": "Код АТХ", "value": "N06AB10", "fragment": "cipralex-atc-v2"},
+  {"row": 3, "drug": "sertraline", "brand": "Золофт", "field": "contra", "key": "pimozide", "label": "Пимозид", "value": "В источнике одновременное применение пимозида и сертралина указано как противопоказанное.", "fragment": "zoloft-contra-v2"},
+  {"row": 4, "drug": "sertraline", "brand": "Золофт", "field": "contra", "key": "maoi", "label": "Необратимые ингибиторы МАО", "value": "В источнике сочетание сертралина с необратимыми ингибиторами МАО указано как противопоказанное.", "fragment": "zoloft-contra-v2"},
+  {"row": 5, "drug": "escitalopram", "brand": "Ципралекс", "field": "contra", "key": "maoi", "label": "Неселективные необратимые ингибиторы МАО", "value": "В противопоказаниях указано одновременное применение неселективных необратимых ингибиторов МАО.", "fragment": "cipralex-contra-v2"},
+  {"row": 6, "drug": "escitalopram", "brand": "Ципралекс", "field": "contra", "key": "pimozide", "label": "Пимозид", "value": "В противопоказаниях источника указано одновременное применение пимозида.", "fragment": "cipralex-contra-v2"}
+]

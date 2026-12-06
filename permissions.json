@@ -1,0 +1,12 @@
+{
+  "scan": "allow",
+  "catalog": "allow",
+  "read_skill": "allow",
+  "run_script": "allow",
+  "search": "allow",
+  "choose_evidence": "allow",
+  "lookup_label_row": "allow",
+  "calculate_qtcf": "ask",
+  "check_source_page": "ask",
+  "write_source_data": "deny"
+}

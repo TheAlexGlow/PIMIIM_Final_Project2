@@ -1,0 +1,10 @@
+{
+  "source": "British Heart Rhythm Society, 2019 — технический метод ЭКГ",
+  "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6702465/",
+  "version": "corpus-v2 (источник 2019)",
+  "current": true,
+  "drug": "ecg",
+  "sections": [
+    ["qtc", "ecg-qtc-fridericia-v2", "Расчёт QTc по Фридериции", "Поправка Фридериции нормирует интервал QT по длительности сердечного цикла RR. Результат расчёта возвращает инструмент MCP."]
+  ]
+}
