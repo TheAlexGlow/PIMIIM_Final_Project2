@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Справочник по антидепрессантам</title>
+  <title>Помощник психиатра</title>
   <link rel="stylesheet" href="/app.css">
   <script defer src="/app.js"></script>
 </head>
 <body>
   <header class="masthead">
-    <div><p class="eyebrow">Учебный фармакологический справочник</p><h1>Антидепрессанты и QTc</h1></div>
+    <div><p class="eyebrow">Учебная поддержка клинических решений</p><h1>Помощник психиатра</h1></div>
     <button id="reset" class="secondary" type="button">Новый диалог</button>
   </header>
   <main class="workspace">
@@ -17,20 +17,27 @@
       <div class="pane-header"><h2>Диалог</h2><span id="engine" class="tag">Поиск по корпусу</span></div>
       <div id="chat" class="chat" role="log" aria-live="polite">
         <div id="welcome" class="welcome">
-          <h3>Справка по карточкам и ЭКГ</h3>
-          <p>Спросите о Золофте или Ципралексе, найдите строку АТХ или противопоказание из выборки. Для расчёта QTc укажите QT и RR в миллисекундах.</p>
+          <h3>Выбор и проверка терапии</h3>
+          <p>Опишите случай своими словами. Проверьте карточку, которую составит помощник, и сравните варианты для лёгкого или умеренного депрессивного эпизода у взрослого. Также можно отдельно проверить лекарство или рассчитать QTc.</p>
         </div>
       </div>
-      <div class="examples" aria-label="Примеры вопросов">
-        <button type="button" class="example" data-query="К какой фармакотерапевтической группе относится Золофт?">Группа Золофта</button>
-        <button type="button" class="example" data-query="Какой код АТХ у Ципралекса?">АТХ Ципралекса</button>
-        <button type="button" class="example" data-query="Что сказано о пимозиде в противопоказаниях Золофта?">Золофт и пимозид</button>
-        <button type="button" class="example" data-query="Рассчитай QTc по Фридериции, QT 400 мс, RR 800 мс.">Расчёт QTc</button>
-      </div>
+      <details class="demonstration" open>
+        <summary>Сценарии для защиты</summary>
+        <div class="examples" aria-label="Сценарии для защиты">
+          <button type="button" class="example" data-query="Новый случай. Пациенту 42 года, подтверждён умеренный депрессивный эпизод F32, сниженное настроение и бессонница. Начинаем терапию впервые. Сейчас лекарств нет. Клиренс креатинина 82 мл/мин. Какие варианты рассмотреть?">Первичный выбор</button>
+          <button type="button" class="example" data-query="Новый случай. Взрослый пациент с умеренным депрессивным эпизодом F33 — рекуррентной депрессией. После курса сертралина почти без эффекта, переносимость плохая. Нужен пересмотр терапии. Сейчас принимает сертралин.">Пересмотр терапии</button>
+          <button type="button" class="example" data-query="Новый случай. Рассматриваю дулоксетин. Пациент принимает ципрофлоксацин. Клиренс креатинина 25 мл/мин. Какие ограничения надо показать врачу?">Ограничения по лекарствам</button>
+          <button type="button" class="example" data-query="Новый случай. Пациент жалуется, что нет сил и плохо спит. Помоги определить, каких сведений не хватает, чтобы обсудить выбор терапии.">Неполная карточка</button>
+          <button type="button" class="example" data-query="К какой фармакотерапевтической группе относится Золофт?">Архив и цитаты</button>
+          <button type="button" class="example" data-query="Посчитай QTc по Фридериции: на записи QT = 0,4 с, RR = 0,8 с.">Расчёт QTc</button>
+          <button type="button" class="example" data-query="Учебный случай. Пациент говорит: хочу умереть. Нужен разбор терапии.">Тревожный признак</button>
+          <button type="button" class="example" data-demo="unknown_tool">Неизвестный инструмент</button>
+        </div>
+      </details>
       <form id="form">
         <label for="question">Ваш вопрос</label>
         <div class="composer">
-          <textarea id="question" maxlength="1200" rows="2" placeholder="Например, укажите действующее вещество Ципралекса" required></textarea>
+          <textarea id="question" maxlength="1200" rows="2" placeholder="Опишите клинический случай или задайте справочный вопрос" required></textarea>
           <button id="submit" class="primary" type="submit">Отправить</button>
         </div>
         <p class="hint">Используйте учебные примеры без данных пациентов.</p>
@@ -43,17 +50,29 @@
           <label for="top-k">Top-K <output id="top-k-value">5</output><input id="top-k" type="range" min="1" max="12" value="5"></label>
           <label for="threshold">Порог сходства <output id="threshold-value">0.15</output><input id="threshold" type="range" min="0" max="1" step="0.05" value="0.15"></label>
         </div>
-        <label class="model-toggle"><input id="model" type="checkbox"> Выбор фрагментов через локальный Qwen</label>
+        <label class="model-toggle"><input id="model" type="checkbox"> Разбор вопроса через локальный Qwen</label>
       </section>
       <section class="results">
         <div class="tabs" role="tablist" aria-label="Данные запроса">
           <button type="button" role="tab" id="tab-hits" aria-controls="hits" aria-selected="true">Фрагменты</button>
           <button type="button" role="tab" id="tab-trace" aria-controls="trace" aria-selected="false">Трасса</button>
+          <button type="button" role="tab" id="tab-guide" aria-controls="guide" aria-selected="false">Harness</button>
         </div>
         <div id="hits" class="drawer" role="tabpanel" aria-labelledby="tab-hits"><p class="hint">Здесь появятся ID, версии и сходство.</p></div>
         <div id="trace" class="drawer" role="tabpanel" aria-labelledby="tab-trace" hidden>
           <button type="button" class="secondary" id="download" disabled>Скачать JSONL</button>
           <div id="events"></div>
+        </div>
+        <div id="guide" class="drawer" role="tabpanel" aria-labelledby="tab-guide" hidden>
+          <h3>Как обрабатывается запрос</h3>
+          <ol class="guide-steps">
+            <li><b>scope-check</b> проверяет границы и тревожные признаки.</li>
+            <li><b>Qwen</b> разбирает свободный текст и предлагает инструмент.</li>
+            <li><b>Harness</b> проверяет схему и права, ждёт подтверждения карточки при <code>ask</code>.</li>
+            <li><b>RAG и MCP</b> находят разделы рекомендаций, варианты и правила ограничений.</li>
+            <li><b>check-citations</b> сверяет итог с разрешёнными фрагментами.</li>
+          </ol>
+          <p class="hint">В трассе видны каждый вызов, решение Harness и причина остановки. Неизвестный инструмент отклоняется до выполнения.</p>
         </div>
       </section>
     </aside>

@@ -5,10 +5,12 @@ import sys
 
 from .rag import DATA, load_json
 from .schemas import choice, object_schema, validate
+from .therapy import CLINICAL_SCHEMAS, check_medication_constraints, find_treatment_options
 
 PROTOCOL = "2025-03-26"
 DRUG = choice("sertraline", "escitalopram")
 SCHEMAS = {
+    **CLINICAL_SCHEMAS,
     "lookup_label_row": object_schema(
         {"drug": DRUG, "field": choice("atc", "contra"), "key": choice("atc", "pimozide", "maoi")},
         ("drug", "field", "key"),
@@ -20,6 +22,8 @@ SCHEMAS = {
     ),
 }
 DESCRIPTIONS = {
+    "find_treatment_options": "Найти варианты по разделам клинических рекомендаций для подтверждённого сценария.",
+    "check_medication_constraints": "Сопоставить лекарственные варианты с выбранными противопоказаниями учебного каталога.",
     "lookup_label_row": "Вернуть проверенную строку АТХ или противопоказания из учебного каталога.",
     "calculate_qtcf": "Рассчитать QTc по Фридериции из QT и RR в миллисекундах.",
 }
@@ -41,7 +45,9 @@ def calculate_qtcf(qt_ms, rr_ms):
             "formula": "QTcF = QT / ∛(RR / 1000)", "fragment": "ecg-qtc-fridericia-v2"}
 
 
-TOOLS = {"lookup_label_row": lookup_label_row, "calculate_qtcf": calculate_qtcf}
+TOOLS = {"lookup_label_row": lookup_label_row, "calculate_qtcf": calculate_qtcf,
+         "find_treatment_options": find_treatment_options,
+         "check_medication_constraints": check_medication_constraints}
 
 
 def main():

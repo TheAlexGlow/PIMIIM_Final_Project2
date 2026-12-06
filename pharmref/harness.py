@@ -6,6 +6,7 @@ from threading import Lock
 from uuid import uuid4
 
 from . import rag
+from .case_intent import CASE_SCHEMA
 from .mcp_client import call_tool
 from .mcp_server import SCHEMAS as MCP_SCHEMAS
 from .schemas import choice, object_schema, validate
@@ -27,8 +28,14 @@ SCHEMA_TEXT = {"type": "string", "maxLength": 1200}
 SCHEMAS = {
     **MCP_SCHEMAS, "scan": object_schema({}), "catalog": object_schema({}),
     "read_skill": object_schema({"name": choice(*SKILLS)}, ("name",)),
-    "run_script": object_schema({"name": choice(*SKILLS), "filename": choice("classify.py", "check.py")},
+    "run_script": object_schema({"name": choice(*SKILLS), "filename": choice("classify.py", "check_case.py", "check.py")},
                                 ("name", "filename")),
+    "interpret_message": object_schema({}),
+    "confirm_case": object_schema({"tool": choice("find_treatment_options", "check_medication_constraints")}, ("tool",)),
+    "search_guideline": object_schema({
+        "top_k": {"type": "integer", "minimum": 1, "maximum": 12},
+        "min_similarity": {"type": "number", "minimum": 0, "maximum": 1},
+    }, ("top_k", "min_similarity")),
     "search": object_schema(
         {"drug": choice(*LABELS), "top_k": {"type": "integer", "minimum": 1, "maximum": 12},
          "min_similarity": {"type": "number", "minimum": 0, "maximum": 1}},
@@ -59,6 +66,8 @@ MESSAGES = {
     "model_unavailable": "Локальный сервер модели недоступен или вернул недопустимый ответ.",
     "source_unavailable": "Проверить страницу источника сейчас не удалось.",
     "tool_error": "Инструмент завершился с ошибкой.",
+    "case_incomplete": "Для продолжения уточните отмеченные поля карточки.",
+    "unsupported_case": "Этот клинический сценарий выходит за границы учебного подбора.",
 }
 
 
@@ -71,6 +80,7 @@ class Call:
     summarize: object
     external: bool = True
     hidden: tuple = ()
+    amend: object = None
 
 
 class Stop(Exception):
@@ -91,6 +101,26 @@ class Harness:
         response = self.new_response()
         script = self.workflow(response, question, prior_drug, top_k, threshold, model)
         return Run(self, response, script)
+
+    def start_assistant(self, question, prior_drug=None, prior_case=None, top_k=5, threshold=0.15, model=False):
+        from .clinical import workflow
+
+        response = self.new_response()
+        return Run(self, response, workflow(self, response, question, prior_drug, prior_case, top_k, threshold, model))
+
+    def reopen_case(self, result, top_k, threshold):
+        from .clinical import workflow
+
+        response = self.new_response()
+        intent = {"case": dict(result["case_draft"]), "tool": result["routing"]["tool"],
+                  "source": "confirmed_edit"}
+        return Run(self, response, workflow(self, response, "", None, None, top_k, threshold, False, intent))
+
+    def start_unknown_tool_demo(self):
+        def demo():
+            yield Call("demo_harness", "unregistered_demo_tool", {}, lambda: None, lambda _: {})
+
+        return Run(self, self.new_response(), demo())
 
     def start_source_check(self, drug):
         response = self.new_response()
@@ -118,13 +148,11 @@ class Harness:
         return {"run_id": uuid4().hex, "status": "running", "answer": [], "hits": [], "trace": [],
                 "external_sources": [], "drug": None, "model": None, "stop": None, "search_query": None}
 
-    def workflow(self, response, question, prior_drug, top_k, threshold, model):
-        skills = SkillCatalog()
-        yield Call("skills_scan", "scan", {}, skills.scan, lambda names: {"skills": names})
-        yield Call("skills_catalog", "catalog", {}, skills.catalog,
-                   lambda entries: {"skills": [entry["name"] for entry in entries]})
-        yield Call("scope_skill", "read_skill", {"name": "scope-check"},
-                   lambda: skills.read_skill("scope-check"), lambda _: {"level": 2})
+    def workflow(self, response, question, prior_drug, top_k, threshold, model, *, catalog=None):
+        skills = catalog or SkillCatalog()
+        if not catalog:
+            yield from self.open_skills(skills)
+
         scope = yield Call("scope", "run_script", {"name": "scope-check", "filename": "classify.py"},
                            lambda: skills.run_script("scope-check", "classify.py",
                                                      {"question": question, "prior_drug": prior_drug}),
@@ -187,9 +215,24 @@ class Harness:
                 qtc_value = str(qtc["qtcf_ms"]).replace(".", ",")
                 evidence[qtc["fragment"]] = [f"QTc по Фридериции = {qtc_value} мс.\n{qtc['formula']}"]
 
+        paragraphs = [{"id": fragment, "text": text} for fragment, texts in evidence.items() for text in texts]
+        yield from self.verify_citations(skills, paragraphs, evidence)
+        fragment_map = {row["id"]: row for row in eligible.values()}
+        response["answer"] = [{**item, "url": fragment_map[item["id"]]["url"],
+                               "version": fragment_map[item["id"]]["version"]} for item in paragraphs]
+
+    @staticmethod
+    def open_skills(skills):
+        yield Call("skills_scan", "scan", {}, skills.scan, lambda names: {"skills": names})
+        yield Call("skills_catalog", "catalog", {}, skills.catalog,
+                   lambda entries: {"skills": [entry["name"] for entry in entries]})
+        yield Call("scope_skill", "read_skill", {"name": "scope-check"},
+                   lambda: skills.read_skill("scope-check"), lambda _: {"level": 2})
+
+    @staticmethod
+    def verify_citations(skills, paragraphs, evidence):
         yield Call("citation_skill", "read_skill", {"name": "check-citations"},
                    lambda: skills.read_skill("check-citations"), lambda _: {"level": 2})
-        paragraphs = [{"id": fragment, "text": text} for fragment, texts in evidence.items() for text in texts]
         verified = yield Call("check_citations", "run_script",
                               {"name": "check-citations", "filename": "check.py"},
                               lambda: skills.run_script("check-citations", "check.py",
@@ -197,9 +240,6 @@ class Harness:
                               lambda result: {"valid": result["valid"]})
         if not verified["valid"]:
             raise Stop("check_citations", "citation_failed")
-        fragment_map = {row["id"]: row for row in eligible.values()}
-        response["answer"] = [{**item, "url": fragment_map[item["id"]]["url"],
-                               "version": fragment_map[item["id"]]["version"]} for item in paragraphs]
 
 
 class Run:
@@ -241,13 +281,16 @@ class Run:
             self.pending = None
         return self.response
 
-    def advance(self, approval=None):
+    def advance(self, approval=None, amendments=None):
         if self.response["status"] in {"complete", "stopped"}:
             return self.response
         if self.pending and approval is None:
             return self.response
         if self.pending and approval is False:
             return self.stop(self.pending.step, "approval_declined", self.pending)
+        if self.pending and approval is True and self.pending.amend:
+            validate(CASE_SCHEMA, amendments)
+            self.pending.amend(amendments)
         approval = bool(self.pending and approval is True)
         call = self.pending
         self.pending = None

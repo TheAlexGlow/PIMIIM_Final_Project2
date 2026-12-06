@@ -19,12 +19,12 @@ h1, h2, h3, p { margin-top: 0; }
 h1 { margin-bottom: 0; font-size: clamp(1.7rem, 3.4vw, 2.7rem); line-height: 1.15; letter-spacing: -.035em; }
 h2 { font-size: 1.05rem; margin-bottom: 0; }
 h3 { font-size: 1.2rem; margin-bottom: .35rem; }
-.workspace { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 18px; padding: 0 32px 26px; }
+.workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); gap: 18px; padding: 0 32px 26px; }
 .pane { background: var(--pane); border: 1px solid var(--line); border-radius: 15px; min-width: 0; }
 .chat-pane { display: flex; flex-direction: column; min-height: min(660px, 78vh); }
 .pane-header, .settings { padding: 17px 20px; border-bottom: 1px solid var(--line); }
 .pane-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.chat { flex: 1; padding: 18px 20px; max-height: 55vh; overflow-y: auto; scroll-behavior: smooth; }
+.chat { flex: 1; padding: 18px 20px; max-height: 65vh; overflow-y: auto; scroll-behavior: smooth; }
 .welcome { padding: 14px 0 4px; max-width: 56ch; }
 .welcome p, .hint { color: var(--muted); line-height: 1.45; }
 .tag { display: inline-block; background: var(--soft); color: var(--green); border-radius: 6px; font-size: .79rem; padding: 3px 8px; }
@@ -39,6 +39,7 @@ h3 { font-size: 1.2rem; margin-bottom: .35rem; }
 .stopped .result-meta, .waiting .result-meta { color: var(--warn); }
 .actions, .examples { display: flex; gap: 7px; flex-wrap: wrap; }
 .examples { padding: 0 20px 11px; }
+.demonstration > summary { cursor: pointer; margin: 0 20px 8px; color: var(--green); font-size: .86rem; font-weight: 650; }
 button, textarea { font: inherit; }
 button { cursor: pointer; border: 0; border-radius: 7px; padding: 8px 11px; font-weight: 600; }
 button:disabled { cursor: default; opacity: .58; }
@@ -70,6 +71,27 @@ input { accent-color: var(--green); }
 .archive { color: var(--warn); }
 .event pre { font-size: .8rem; white-space: pre-wrap; }
 .event time, .summary-note { color: var(--muted); font-size: .79rem; }
+.case-card { margin: 8px 0 12px; }
+.case-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.case-field { display: grid; gap: 4px; font-size: .84rem; }
+.case-field select, .case-field input { border: 1px solid #aebfb4; border-radius: 6px; min-width: 0; width: 100%; padding: 6px 8px; font: inherit; background: #fff; }
+.case-check { display: flex; align-items: flex-start; gap: 6px; font-size: .82rem; padding: 5px 0; line-height: 1.35; }
+.case-check input { flex: none; }
+.case-medications, .review-fields { margin: 8px 0; }
+.case-medications summary, .answer-evidence summary { color: var(--green); cursor: pointer; font-size: .84rem; }
+.case-medications .case-grid { margin-top: 5px; gap: 1px 5px; }
+.guide-steps, .missing-fields { padding-inline-start: 20px; font-size: .88rem; }
+.guide-steps li { padding-bottom: 6px; }
+.therapy-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .84rem; }
+.therapy-table th, .therapy-table td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 8px 5px; }
+.therapy-table th { color: var(--muted); font-size: .8rem; }
+.therapy-table th:first-child { width: 25%; }
+.therapy-table th:last-child { width: 24%; }
+.therapy-table .contraindicated td:nth-child(2) strong { color: #a12621; }
+.therapy-table .incomplete td:nth-child(2) strong { color: var(--warn); }
+.therapy-table a { margin: 0 0 4px; font-size: .77rem; }
+.answer-evidence { margin: 8px 0; }
+.answer-evidence p { margin: 6px 0 2px; }
 @media (max-width: 800px) {
   .masthead, .workspace { padding-left: 12px; padding-right: 12px; }
   .workspace { grid-template-columns: 1fr; }

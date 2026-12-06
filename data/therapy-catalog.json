@@ -1,0 +1,25 @@
+{
+  "options": [
+    {"id":"sertraline","name":"Сертралин","group":"СИОЗС","label":"zoloft-contra-v2","severities":["mild","moderate"]},
+    {"id":"escitalopram","name":"Эсциталопрам","group":"СИОЗС","label":"cipralex-contra-v2","severities":["mild","moderate"]},
+    {"id":"fluoxetine","name":"Флуоксетин","group":"СИОЗС","label":"fluoxetine-label-v1","severities":["mild","moderate"]},
+    {"id":"paroxetine","name":"Пароксетин","group":"СИОЗС","label":"paroxetine-label-v1","severities":["mild","moderate"]},
+    {"id":"duloxetine","name":"Дулоксетин","group":"СИОЗСН","label":"duloxetine-label-v1","severities":["moderate"]},
+    {"id":"mirtazapine","name":"Миртазапин","group":"Тетрациклический антидепрессант","label":"mirtazapine-label-v1","severities":["moderate"]}
+  ],
+  "rules": [
+    {"id":"sertraline-pimozide","drug":"sertraline","medication":"pimozide","fragment":"zoloft-contra-v2","text":"В карточке Золофта одновременное применение пимозида и сертралина указано как противопоказанное."},
+    {"id":"sertraline-maoi","drug":"sertraline","medication":"irreversible-maoi","fragment":"zoloft-contra-v2","text":"В карточке Золофта указано противопоказание к сочетанию с необратимыми ингибиторами МАО."},
+    {"id":"escitalopram-pimozide","drug":"escitalopram","medication":"pimozide","fragment":"cipralex-contra-v2","text":"В карточке Ципралекса одновременный приём пимозида указан в противопоказаниях."},
+    {"id":"escitalopram-maoi","drug":"escitalopram","medication":"nonselective-irreversible-maoi","fragment":"cipralex-contra-v2","text":"В карточке Ципралекса указано противопоказание к сочетанию с неселективными необратимыми ингибиторами МАО."},
+    {"id":"fluoxetine-maoi","drug":"fluoxetine","medication":"maoi","fragment":"fluoxetine-label-v1","text":"В инструкции указан запрет на одновременное применение флуоксетина с ингибиторами МАО."},
+    {"id":"paroxetine-pimozide","drug":"paroxetine","medication":"pimozide","fragment":"paroxetine-label-v1","text":"В карточке пароксетина пимозид указан среди противопоказанных сочетаний."},
+    {"id":"paroxetine-thioridazine","drug":"paroxetine","medication":"thioridazine","fragment":"paroxetine-label-v1","text":"В карточке пароксетина тиоридазин указан среди противопоказанных сочетаний."},
+    {"id":"paroxetine-maoi","drug":"paroxetine","medication":"maoi","fragment":"paroxetine-label-v1","text":"В карточке пароксетина одновременный приём ингибиторов МАО указан в противопоказаниях."},
+    {"id":"duloxetine-maoi","drug":"duloxetine","medication":"maoi","fragment":"duloxetine-label-v1","text":"В карточке дулоксетина одновременное применение ингибиторов МАО указано в противопоказаниях."},
+    {"id":"duloxetine-cyp1a2-fluvoxamine","drug":"duloxetine","medication":"fluvoxamine","fragment":"duloxetine-label-v1","text":"Флувоксамин указан среди сильных ингибиторов CYP1A2, сочетание с которыми противопоказано в карточке дулоксетина."},
+    {"id":"duloxetine-cyp1a2-ciprofloxacin","drug":"duloxetine","medication":"ciprofloxacin","fragment":"duloxetine-label-v1","text":"Ципрофлоксацин указан среди сильных ингибиторов CYP1A2, сочетание с которыми противопоказано в карточке дулоксетина."},
+    {"id":"duloxetine-crcl","drug":"duloxetine","crcl_below":30,"fragment":"duloxetine-label-v1","text":"Внесённый клиренс креатинина соответствует порогу тяжёлой почечной недостаточности из противопоказаний в карточке дулоксетина."},
+    {"id":"mirtazapine-maoi","drug":"mirtazapine","medication":"maoi","fragment":"mirtazapine-label-v1","text":"Карточка Ремерона исключает одновременное применение миртазапина и ингибиторов МАО."}
+  ]
+}

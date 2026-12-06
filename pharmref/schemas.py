@@ -24,10 +24,19 @@ def validate(schema, arguments):
             (kind == "string" and isinstance(value, str))
             or (kind == "integer" and type(value) is int)
             or (kind == "number" and type(value) in (int, float))
+            or (kind == "boolean" and type(value) is bool)
+            or (kind == "array" and isinstance(value, list))
         )
         if not valid:
             raise ValueError("invalid_arguments")
-        if kind != "string":
+        if kind == "array":
+            if not rule.get("minItems", 0) <= len(value) <= rule.get("maxItems", math.inf):
+                raise ValueError("invalid_arguments")
+            for item in value:
+                validate(object_schema({"value": rule["items"]}, ("value",)), {"value": item})
+            if rule.get("uniqueItems") and len(value) != len(set(value)):
+                raise ValueError("invalid_arguments")
+        if kind in {"integer", "number"}:
             if not rule.get("minimum", -math.inf) <= value <= rule.get("maximum", math.inf):
                 raise ValueError("invalid_arguments")
             if not math.isfinite(value):

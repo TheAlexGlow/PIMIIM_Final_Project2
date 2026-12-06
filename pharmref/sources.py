@@ -47,14 +47,30 @@ def check_source_page(drug):
     return {"source": label, "url": url, "verified_title": any(name in title for name in names)}
 
 
-def select_with_qwen(intent, fragments):
-    """Submit normalized intent and approved fragments to a loopback llama.cpp server."""
+def structured_with_qwen(prompt, payload_data, schema, name="clinical_intent", max_tokens=460):
+    """Request structured JSON from the loopback llama.cpp server."""
     base = os.environ.get("PHARMREF_MODEL_URL", "http://127.0.0.1:8088").rstrip("/")
     url = urlsplit(base)
     if url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"} or url.username or url.query or url.fragment:
         raise ValueError("model_endpoint_rejected")
-    ids = [row["id"] for row in fragments]
     model = os.environ.get("PHARMREF_MODEL_ID", "qwen2.5-3b-instruct")
+    payload = {"model": model, "temperature": 0, "max_tokens": max_tokens, "stream": False,
+               "response_format": {"type": "json_schema", "json_schema": {"name": name, "schema": schema}},
+               "messages": [{"role": "system", "content": prompt},
+                            {"role": "user", "content": json.dumps(payload_data, ensure_ascii=False)}]}
+    headers = {"Content-Type": "application/json"}
+    api_key = os.environ.get("PHARMREF_MODEL_KEY")
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(), headers=headers)
+    with OPENER.open(request, timeout=55) as response:
+        content = json.load(response)["choices"][0]["message"]["content"]
+    return json.loads(content)
+
+
+def select_with_qwen(intent, fragments):
+    """Submit normalized intent and approved fragments to a loopback llama.cpp server."""
+    ids = [row["id"] for row in fragments]
     prompt = (
         "Ты выбираешь доказательства для учебного справочника. Верни JSON с ключом citations. "
         "Возвращай только ID переданных фрагментов, прямо отвечающих на справочный запрос. "
@@ -63,19 +79,7 @@ def select_with_qwen(intent, fragments):
     )
     schema = {"type": "object", "additionalProperties": False, "required": ["citations"],
               "properties": {"citations": {"type": "array", "items": {"enum": ids}, "maxItems": len(ids)}}}
-    payload = {"model": model, "temperature": 0, "max_tokens": 180, "stream": False,
-               "response_format": {"type": "json_schema", "json_schema": {"name": "citations", "schema": schema}},
-               "messages": [{"role": "system", "content": prompt},
-                            {"role": "user", "content": json.dumps({"intent": intent, "fragments": fragments},
-                                                                   ensure_ascii=False)}]}
-    headers = {"Content-Type": "application/json"}
-    api_key = os.environ.get("PHARMREF_MODEL_KEY")
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    request = Request(base + "/v1/chat/completions", data=json.dumps(payload).encode(), headers=headers)
-    with OPENER.open(request, timeout=35) as response:
-        content = json.load(response)["choices"][0]["message"]["content"]
-    result = json.loads(content)
+    result = structured_with_qwen(prompt, {"intent": intent, "fragments": fragments}, schema, "citations", 180)
     citations = result.get("citations") if isinstance(result, dict) and set(result) == {"citations"} else None
     if (not isinstance(citations, list) or not all(isinstance(item, str) and item in ids for item in citations)
             or len(citations) != len(set(citations))):

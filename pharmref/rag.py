@@ -12,7 +12,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 INDEX = ROOT / ".runtime" / "vectors.sqlite3"
-DOCUMENTS = ("vidal-sertraline", "rls-escitalopram", "qtc-method", "vidal-sertraline-archive")
+DOCUMENTS = ("vidal-sertraline", "rls-escitalopram", "qtc-method", "vidal-sertraline-archive",
+             "depression-guideline", "therapy-labels")
 
 
 def load_json(path):
@@ -22,12 +23,13 @@ def load_json(path):
 def chunks():
     """Split the curated source snapshots on headings and retain stable IDs."""
     for name in DOCUMENTS:
-        doc = load_json(DATA / f"{name}.json")
-        for i, (topic, fragment_id, heading, body) in enumerate(doc["sections"], 1):
-            yield {
-                "id": fragment_id, "topic": topic, "heading": heading, "text": body,
-                "section": i, **{key: doc[key] for key in ("source", "url", "version", "current", "drug")},
-            }
+        source = load_json(DATA / f"{name}.json")
+        for doc in source if isinstance(source, list) else [source]:
+            for i, (topic, fragment_id, heading, body) in enumerate(doc["sections"], 1):
+                yield {
+                    "id": fragment_id, "topic": topic, "heading": heading, "text": body,
+                    "section": i, **{key: doc[key] for key in ("source", "url", "version", "current", "drug")},
+                }
 
 
 def features(text):
@@ -93,17 +95,32 @@ def ensure_index(path=INDEX):
     build_index(path)
 
 
-def search(query, top_k=5, min_similarity=0.15, path=INDEX):
+def search(query, top_k=5, min_similarity=0.15, path=INDEX, topic=None):
     """Exact cosine search over sparse TF-IDF vectors in SQLite."""
     with closing(sqlite3.connect(path)) as db:
         idf = json.loads(db.execute("SELECT idf FROM metadata").fetchone()[0])
         query_vector = embed(query, idf)
         matches = []
         for fragment, vector in db.execute("SELECT fragment, vector FROM vectors"):
+            metadata = json.loads(fragment)
+            if topic and metadata["topic"] != topic:
+                continue
             score = sum(query_vector.get(term, 0) * val for term, val in json.loads(vector).items())
             if score > 0 and score >= min_similarity:
-                matches.append({**json.loads(fragment), "score": round(min(score, 1), 5)})
+                matches.append({**metadata, "score": round(min(score, 1), 5)})
     return sorted(matches, key=lambda match: (-match["score"], match["id"]))[:top_k]
+
+
+def get_fragments(ids, path=INDEX):
+    """Fetch exact, current evidence cited by structured tables."""
+    identifiers = sorted(set(ids))
+    if not identifiers:
+        return {}
+    placeholders = ",".join("?" for _ in identifiers)
+    with closing(sqlite3.connect(path)) as db:
+        records = [json.loads(value) for (value,) in db.execute(
+            f"SELECT fragment FROM vectors WHERE id IN ({placeholders})", identifiers)]
+    return {fragment["id"]: fragment for fragment in records if fragment["current"]}
 
 
 if __name__ == "__main__":

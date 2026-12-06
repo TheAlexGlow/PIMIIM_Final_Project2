@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from pharmref.harness import Harness
 from pharmref.rag import ROOT, ensure_index
 from pharmref.sources import OPENER, PAGES
+from pharmref.therapy import MEDICINES, MEDICINE_NAMES
 
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -30,6 +31,8 @@ class Session:
         self.prior_drug = None
         self.source_drug = None
         self.run = None
+        self.clinical_case = None
+        self.search_settings = (5, 0.15)
 
 
 class WebServer(ThreadingHTTPServer):
@@ -98,7 +101,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "Недопустимый адрес."}, HTTPStatus.FORBIDDEN)
         path = urlsplit(self.path).path
         if path == "/api/config":
-            return self.send_json({"model_ready": self.server.model_ready})
+            return self.send_json({"model_ready": self.server.model_ready, "medicines": MEDICINE_NAMES,
+                                   "candidates": list(MEDICINES)})
         if path in STATIC:
             name, mime = STATIC[path]
             return self.respond(HTTPStatus.OK, (ROOT / "web" / name).read_bytes(), mime)
@@ -141,11 +145,23 @@ class Handler(BaseHTTPRequestHandler):
             if session.run and session.run.pending:
                 raise ValueError()
             session.source_drug = None
-            session.run = harness.start(question, session.prior_drug, top_k, threshold, model)
+            session.search_settings = (top_k, threshold)
+            session.run = harness.start_assistant(question, session.prior_drug, session.clinical_case, top_k, threshold, model)
         elif path == "/api/approve":
             if (not session.run or not session.run.pending or type(body.get("approve")) is not bool
                     or body.get("run_id") != session.run.response["run_id"]):
                 raise ValueError()
+        elif path == "/api/demo":
+            if body.get("scenario") != "unknown_tool" or (session.run and session.run.pending):
+                raise ValueError()
+            return {**harness.start_unknown_tool_demo().advance(), "can_check_source": False}
+        elif path == "/api/review":
+            result = session.run.response if session.run else {}
+            reopenable = (result.get("stop") or {}).get("reason") == "case_incomplete" or (
+                result.get("status") == "complete" and "therapy" in result)
+            if not reopenable or body.get("run_id") != result["run_id"]:
+                raise ValueError()
+            session.run = harness.reopen_case(result, *session.search_settings)
         elif path == "/api/source":
             if not session.source_drug or (session.run and session.run.pending):
                 raise ValueError()
@@ -154,16 +170,19 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/reset":
             if session.run and session.run.pending:
                 session.run.advance(False)
-            session.run = session.source_drug = session.prior_drug = None
+            session.run = session.source_drug = session.prior_drug = session.clinical_case = None
             return {"status": "reset"}
         else:
             raise ValueError()
-        result = session.run.advance(body["approve"] if path == "/api/approve" else None)
+        result = session.run.advance(body["approve"] if path == "/api/approve" else None, body.get("case"))
         stop = result["stop"]
+        if result["status"] == "complete" and "therapy" in result:
+            session.clinical_case = result["therapy"]["case"]
         if result["status"] == "complete" and result["drug"] in PAGES:
             session.prior_drug = result["drug"]
         elif stop and stop["reason"] in {"out_of_scope", "red_flag", "clinical_decision"}:
             session.prior_drug = None
+            session.clinical_case = None
         if stop and stop["reason"] == "not_in_base" and result["drug"] in PAGES:
             session.source_drug = result["drug"]
         return {**result, "can_check_source": bool(session.source_drug)}
