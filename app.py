@@ -10,7 +10,7 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 
-from pharmref.harness import Harness
+from pharmref.harness import Call, Harness
 from pharmref.rag import ROOT, ensure_index
 from pharmref.sources import OPENER, PAGES
 from pharmref.therapy import MEDICINES, MEDICINE_NAMES
@@ -33,6 +33,7 @@ class Session:
         self.run = None
         self.clinical_case = None
         self.search_settings = (5, 0.15)
+        self.choice_source = None
 
 
 class WebServer(ThreadingHTTPServer):
@@ -145,6 +146,7 @@ class Handler(BaseHTTPRequestHandler):
             if session.run and session.run.pending:
                 raise ValueError()
             session.source_drug = None
+            session.choice_source = None
             session.search_settings = (top_k, threshold)
             session.run = harness.start_assistant(question, session.prior_drug, session.clinical_case, top_k, threshold, model)
         elif path == "/api/approve":
@@ -155,13 +157,47 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("scenario") != "unknown_tool" or (session.run and session.run.pending):
                 raise ValueError()
             return {**harness.start_unknown_tool_demo().advance(), "can_check_source": False}
+        elif path == "/api/case/new":
+            if session.run and session.run.pending:
+                raise ValueError()
+            session.choice_source = session.clinical_case = session.prior_drug = session.source_drug = None
+            session.run = harness.start_blank_case(*session.search_settings)
         elif path == "/api/review":
             result = session.run.response if session.run else {}
             reopenable = (result.get("stop") or {}).get("reason") == "case_incomplete" or (
                 result.get("status") == "complete" and "therapy" in result)
             if not reopenable or body.get("run_id") != result["run_id"]:
                 raise ValueError()
+            if result.get("therapy", {}).get("phase") == "plan":
+                result = session.choice_source
+                if not result:
+                    raise ValueError()
+            session.choice_source = None
             session.run = harness.reopen_case(result, *session.search_settings)
+        elif path == "/api/plan/check":
+            source = session.choice_source
+            selected = body.get("selection")
+            if (not source or body.get("source_run_id") != source["run_id"]
+                    or (session.run and session.run.pending)
+                    or not isinstance(selected, list) or not selected
+                    or len(selected) > len(source["therapy"]["rows"])
+                    or not all(isinstance(item, str) and item in source["therapy"]["options_by_id"] for item in selected)
+                    or len(set(selected)) != len(selected)):
+                raise ValueError()
+            session.run = harness.start_plan(source, selected)
+        elif path == "/api/plan/record":
+            result = session.run.response if session.run else {}
+            therapy = result.get("therapy", {})
+            note = body.get("note", "")
+            if (result.get("status") != "complete" or body.get("run_id") != result["run_id"]
+                    or therapy.get("phase") != "plan" or therapy.get("assessment") == "blocked"
+                    or body.get("reviewed") is not True or not isinstance(note, str) or len(note) > 400):
+                raise ValueError()
+            if "decision" not in therapy:
+                therapy["decision"] = {"recorded": True, "note": note.strip()}
+                session.run.log(Call("decision", "clinician_confirmation", {}, None, None),
+                                {"recorded": True, "manual_review_confirmed": True})
+            return {**result, "can_check_source": False}
         elif path == "/api/source":
             if not session.source_drug or (session.run and session.run.pending):
                 raise ValueError()
@@ -170,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/reset":
             if session.run and session.run.pending:
                 session.run.advance(False)
-            session.run = session.source_drug = session.prior_drug = session.clinical_case = None
+            session.run = session.source_drug = session.prior_drug = session.clinical_case = session.choice_source = None
             return {"status": "reset"}
         else:
             raise ValueError()
@@ -178,6 +214,8 @@ class Handler(BaseHTTPRequestHandler):
         stop = result["stop"]
         if result["status"] == "complete" and "therapy" in result:
             session.clinical_case = result["therapy"]["case"]
+            if result["therapy"]["phase"] == "options":
+                session.choice_source = result
         if result["status"] == "complete" and result["drug"] in PAGES:
             session.prior_drug = result["drug"]
         elif stop and stop["reason"] in {"out_of_scope", "red_flag", "clinical_decision"}:

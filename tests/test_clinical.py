@@ -125,3 +125,30 @@ class ClinicalFlowTests(unittest.TestCase):
         self.assertEqual(result["therapy"]["rows"][0]["status_key"], "contraindicated")
         with patch("pharmref.case_intent.structured_with_qwen", return_value={"tool": "unknown_shell_tool"}):
             self.assertEqual(interpret_message(query, model=True)["source"], "rules_model_unavailable")
+
+    def test_selected_plan_checks_both_directions_and_keeps_dose_provenance(self):
+        run = self.harness.start_assistant(INITIAL)
+        source = run.advance(True, confirmed(run.advance()))
+        self.assertEqual(source["therapy"]["phase"], "options")
+        sertraline = next(row for row in source["therapy"]["rows"] if row["id"] == "sertraline")
+        self.assertEqual(sertraline["dose"]["id"], "zoloft-dose-v1")
+        plan = self.harness.start_plan(source, ["sertraline", "paroxetine"]).advance()
+        self.assertEqual(plan["therapy"]["assessment"], "manual_review")
+        self.assertEqual(plan["therapy"]["phase"], "plan")
+        for row in plan["therapy"]["rows"]:
+            self.assertEqual(row["status_key"], "caution")
+            self.assertIn("paxil-ssri-v1", row["references"])
+        self.assertIn("paxil-ssri-v1", [answer["id"] for answer in plan["answer"]])
+        self.assertTrue(any(event["tool"] == "check_medication_constraints"
+                            and event["result"].get("compared_selected_pairs") for event in plan["trace"]))
+
+    def test_selected_plan_blocks_known_contraindication_and_plain_no_match_needs_review(self):
+        run = self.harness.start_assistant(INITIAL)
+        source = run.advance(True, confirmed(run.advance(), medications=["ciprofloxacin"]))
+        blocked = self.harness.start_plan(source, ["duloxetine"]).advance()
+        self.assertEqual(blocked["therapy"]["assessment"], "blocked")
+        run = self.harness.start_assistant(INITIAL)
+        source = run.advance(True, confirmed(run.advance()))
+        single = self.harness.start_plan(source, ["duloxetine"]).advance()
+        self.assertEqual(single["therapy"]["assessment"], "manual_review")
+        self.assertEqual(single["therapy"]["rows"][0]["unchecked_pairs"], [])

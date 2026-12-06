@@ -43,7 +43,7 @@ def gate(tool, case):
         return {"missing": missing}
     if case["severity"] == "severe":
         return {"stop": "unsupported_severe", "missing": []}
-    if case["adult"] == "no" or case["diagnosis"] == "other":
+    if case["adult"] == "no" or 0 <= case["age"] < 18 or case["diagnosis"] == "other":
         return {"stop": "unsupported_case", "missing": []}
     if case["adult"] != "yes":
         missing.append("adult")

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 INDEX = ROOT / ".runtime" / "vectors.sqlite3"
 DOCUMENTS = ("vidal-sertraline", "rls-escitalopram", "qtc-method", "vidal-sertraline-archive",
-             "depression-guideline", "therapy-labels")
+             "depression-guideline", "therapy-labels", "therapy-doses")
 
 
 def load_json(path):

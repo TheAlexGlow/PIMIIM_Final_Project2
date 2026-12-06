@@ -117,6 +117,20 @@ class Harness:
                   "source": "confirmed_edit"}
         return Run(self, response, workflow(self, response, "", None, None, top_k, threshold, False, intent))
 
+    def start_plan(self, source, selected):
+        from .clinical import plan_workflow
+
+        response = self.new_response()
+        return Run(self, response, plan_workflow(self, response, source, selected))
+
+    def start_blank_case(self, top_k, threshold):
+        from .case_intent import blank_case
+        from .clinical import workflow
+
+        response = self.new_response()
+        intent = {"case": blank_case(), "tool": "find_treatment_options", "source": "manual_form"}
+        return Run(self, response, workflow(self, response, "", None, None, top_k, threshold, False, intent))
+
     def start_unknown_tool_demo(self):
         def demo():
             yield Call("demo_harness", "unregistered_demo_tool", {}, lambda: None, lambda _: {})

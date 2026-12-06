@@ -5,10 +5,12 @@ let waiting = false;
 let busy = false;
 let active = null;
 let latest = null;
+let choiceSource = null;
 let medicines = {};
 let candidates = [];
 const caseInfo = {
     adult: ["Взрослый пациент", {unknown: "Уточнить", yes: "Да", no: "Нет"}],
+    sex: ["Пол", {unknown: "Не указан", female: "Женский", male: "Мужской"}],
     diagnosis: ["Диагноз, указанный врачом", {unknown: "Уточнить", episode: "Депрессивный эпизод", recurrent: "Рекуррентное депрессивное расстройство", other: "Другой диагноз"}],
     severity: ["Тяжесть", {unknown: "Уточнить", mild: "Лёгкая", moderate: "Умеренная", severe: "Тяжёлая"}],
     stage: ["Этап", {unknown: "Уточнить", initial: "Первичный выбор", review: "Пересмотр терапии"}],
@@ -104,6 +106,16 @@ function renderEvidence(run) {
     active = run;
 }
 
+function workflowSteps(current) {
+    const list = node("ol", "", "workflow-steps");
+    ["Карточка пациента", "Выбор вариантов", "Проверка схемы"].forEach((label, index) => {
+        const row = node("li", label);
+        if (index + 1 === current) row.setAttribute("aria-current", "step");
+        list.append(row);
+    });
+    return list;
+}
+
 function citationLink(run, fragmentId, title = fragmentId) {
     const citation = node("a", title);
     citation.href = "#fragment-" + fragmentId;
@@ -135,6 +147,7 @@ function caseEditor(run) {
         const label = node("label", "", "case-field");
         label.append(node("span", title));
         const control = node("select");
+        control.dataset.caseKey = key;
         for (const [value, text] of Object.entries(values)) {
             const option = node("option", text);
             option.value = value;
@@ -161,6 +174,19 @@ function caseEditor(run) {
     }
 
     let reviewFields = null;
+    const age = node("label", "", "case-field");
+    age.append(node("span", "Возраст, лет"));
+    const ageInput = node("input");
+    Object.assign(ageInput, {type: "number", min: "0", max: "130", step: "1", placeholder: "Не указан"});
+    if (draft.age >= 0) ageInput.value = draft.age;
+    ageInput.addEventListener("input", () => {
+        draft.age = ageInput.value === "" ? -1 : Number(ageInput.value);
+        if (draft.age >= 0) draft.adult = draft.age >= 18 ? "yes" : "no";
+        const adult = grid.querySelector('[data-case-key="adult"]');
+        if (adult) adult.value = draft.adult;
+    });
+    age.append(ageInput);
+    grid.append(age);
     if (choosingTherapy) {
         for (const [key, [title, options]] of Object.entries(caseInfo)) {
             grid.append(select(key, title, options));
@@ -222,12 +248,85 @@ function caseEditor(run) {
         reviewFields.append(checkbox("escalation_unsuitable", "По оценке врача увеличение дозы нецелесообразно."));
         element.append(reviewFields);
     }
-    return {element, draft, valid: () => value.reportValidity()};
+    return {element, draft, valid: () => ageInput.reportValidity() && value.reportValidity()};
+}
+
+function optionCards(run) {
+    const section = node("section", "", "therapy-panel");
+    section.append(workflowSteps(2), node("h3", "Варианты для обсуждения"));
+    if (run.review_needed) {
+        section.append(node("p", "Для подбора вариантов смены уточните адекватность курса и возможность изменения дозы в карточке пациента."));
+        return section;
+    }
+    const current = run.therapy.case.medications;
+    const context = current.length
+        ? "Текущая терапия: " + current.map((id) => medicines[id]).join(", ") + "."
+        : "В карточке нет текущих лекарств.";
+    section.append(node("p", context));
+    section.append(node("p", "Отметьте вариант для планируемой схемы. Если выберете несколько, приложение проверит их совместное применение.", "hint"));
+    const grid = node("div", "", "option-list");
+    const selection = new Set();
+    const action = button("Проверить выбранную схему", () => {
+        if (busy || waiting || choiceSource !== run.run_id || !selection.size) return;
+        const output = node("article", "", "message assistant");
+        byId("chat").append(output);
+        requestRun("/api/plan/check", {source_run_id: run.run_id, selection: [...selection]}, output);
+    }, "primary");
+    action.disabled = true;
+    const count = node("span", "Выбрано 0", "hint");
+    function update() {
+        action.disabled = selection.size === 0;
+        count.textContent = "Выбрано " + selection.size;
+    }
+    for (const row of run.therapy.rows) {
+        const card = node("section", "", "therapy-option");
+        const label = node("label", "", "option-choice");
+        const toggle = node("input");
+        toggle.type = "checkbox";
+        toggle.addEventListener("change", () => {
+            if (toggle.checked) selection.add(row.id);
+            else selection.delete(row.id);
+            update();
+        });
+        label.append(toggle, node("strong", row.name));
+        card.append(label, node("p", row.basis, "option-basis"));
+        if (row.dose) {
+            const dose = node("div", "", "dose-reference");
+            dose.append(node("p", row.dose.text));
+            dose.append(citationLink(run, row.dose.id, "Доза по инструкции"));
+            card.append(dose);
+        }
+        if (row.status_key === "contraindicated" || row.current_note) {
+            const note = row.status_key === "contraindicated" ? "Предварительная проверка нашла противопоказание." : row.current_note;
+            card.append(node("p", note, "option-alert"));
+        }
+        if (row.references[0]) card.append(citationLink(run, row.references[0], "Основание в рекомендациях"));
+        grid.append(card);
+    }
+    section.append(grid, node("p", "Дозы приведены для справки по конкретной инструкции. Режим для пациента определяет врач.", "hint"));
+    const footer = node("div", "", "plan-actions");
+    footer.append(action, count);
+    section.append(footer);
+    return section;
 }
 
 function therapyTable(run) {
+    if (run.therapy.phase === "options") return optionCards(run);
     const section = node("section", "", "therapy-panel");
-    section.append(node("h3", run.routing.tool === "find_treatment_options" ? "Варианты для рассмотрения" : "Результат проверки"));
+    const plan = run.therapy.phase === "plan";
+    if (plan) section.append(workflowSteps(3));
+    section.append(node("h3", plan ? "Проверка выбранной схемы" : "Результат проверки"));
+    if (plan) {
+        const explanations = {
+            blocked: "Есть противопоказание или дублирование действующего вещества. Измените выбор перед фиксацией решения.",
+            manual_review: "Проверка завершена по загруженным правилам. Сверьте полные инструкции, дозы и все сочетания, отмеченные как непроверенные.",
+            clinician_decision: "Выбран немедикаментозный план. Лекарственных сочетаний для проверки нет.",
+        };
+        section.append(node("p", explanations[run.therapy.assessment], "plan-summary " + run.therapy.assessment));
+        if (run.therapy.rows.filter((row) => row.id !== "psychotherapy").length < 2 && !run.therapy.case.medications.length) {
+            section.append(node("p", "Текущих лекарств нет, выбрано меньше двух препаратов. Парных сочетаний для проверки нет.", "hint"));
+        }
+    }
     if (run.review_needed) {
         section.append(node("p", "Показан раздел о повторной оценке курса. Для ветки смены подтвердите проверку курса и укажите, что увеличение дозы нецелесообразно."));
     }
@@ -246,6 +345,7 @@ function therapyTable(run) {
             line.className = row.status_key;
             const medicine = line.insertCell();
             medicine.append(node("strong", row.name), node("p", row.group, "hint"));
+            if (row.dose) medicine.append(citationLink(run, row.dose.id, "Доза по инструкции"));
             const check = line.insertCell();
             check.append(node("strong", row.status));
             if (row.current_note) check.append(node("p", row.current_note, "hint"));
@@ -257,11 +357,52 @@ function therapyTable(run) {
                 check.append(coverage);
             }
             const references = line.insertCell();
-            for (const id of row.references) references.append(citationLink(run, id));
+            const evidenceLabels = new Map(row.matches.map((match) => [match.fragment, "Правило инструкции"]));
+            if (row.dose) evidenceLabels.set(row.dose.id, "Режим дозирования");
+            for (const id of row.references) references.append(citationLink(run, id, evidenceLabels.get(id) ?? "Фрагмент источника"));
         }
         section.append(table);
     }
     section.append(node("p", run.therapy.notice, "hint"));
+    return section;
+}
+
+function decisionControls(container, run) {
+    const section = node("section", "", "decision-panel");
+    const choice = run.therapy;
+    if (choice.decision) {
+        section.append(node("strong", "Решение врача зафиксировано в сеансе."));
+        if (choice.decision.note) section.append(node("p", choice.decision.note, "hint"));
+        return section;
+    }
+    const back = button("Вернуться к выбору", () => {
+        for (const card of byId("chat").querySelectorAll(".therapy-panel")) {
+            if (card.dataset.sourceRun === choice.source_run_id) {
+                card.scrollIntoView({block: "start"});
+                card.querySelector("input")?.focus({preventScroll: true});
+                break;
+            }
+        }
+    });
+    section.append(back);
+    if (choice.assessment !== "blocked") {
+        const label = node("label", "", "case-check");
+        const checkbox = node("input");
+        checkbox.type = "checkbox";
+        label.append(checkbox, node("span", "Я сверил(а) инструкцию, дозы и нерешённые вопросы и принимаю решение как врач."));
+        const note = node("textarea");
+        note.maxLength = 400;
+        note.rows = 2;
+        note.placeholder = "Комментарий врача (необязательно)";
+        note.setAttribute("aria-label", "Комментарий врача");
+        const save = button("Зафиксировать выбор врача", () => {
+            if (latest !== run.run_id || busy || !checkbox.checked) return;
+            requestRun("/api/plan/record", {run_id: run.run_id, reviewed: true, note: note.value}, container);
+        }, "primary");
+        save.disabled = true;
+        checkbox.addEventListener("change", () => { save.disabled = !checkbox.checked; });
+        section.append(label, note, save);
+    }
     return section;
 }
 
@@ -271,7 +412,7 @@ function renderRun(container, run) {
     waiting = run.status === "waiting";
     latest = run.run_id;
     const editingCase = waiting && run.stop?.step === "review_case" && run.case_draft;
-    if (run.routing) {
+    if (run.routing?.source === "qwen_model" || run.routing?.source === "rules_model_unavailable") {
         const routing = run.routing.source === "qwen_model" ? "Маршрут Qwen" : "Маршрут по правилам";
         container.append(node("p", routing + " · " + (routeNames[run.routing.tool] ?? run.routing.tool), "result-meta"));
     }
@@ -284,7 +425,15 @@ function renderRun(container, run) {
         run.case_missing.forEach((field) => missing.append(node("li", field)));
         container.append(missing);
     }
-    if (run.therapy) container.append(therapyTable(run));
+    if (run.therapy) {
+        const panel = therapyTable(run);
+        if (run.therapy.phase === "options") {
+            panel.dataset.sourceRun = run.run_id;
+            choiceSource = run.run_id;
+        }
+        container.append(panel);
+        if (run.therapy.phase === "plan") container.append(decisionControls(container, run));
+    }
     const evidenceText = run.therapy ? node("details", "", "answer-evidence") : container;
     if (run.therapy) evidenceText.append(node("summary", "Тексты обоснований и правил"));
     for (const answer of run.answer) {
@@ -300,9 +449,11 @@ function renderRun(container, run) {
     }
     const actions = node("div", "", "actions");
     if (editingCase) {
+        choiceSource = null;
         const editor = caseEditor(run);
-        container.append(editor.element);
-        actions.append(button("Подтвердить и продолжить", () => {
+        container.append(workflowSteps(1), editor.element);
+        const label = run.routing.tool === "find_treatment_options" ? "Показать варианты терапии" : "Проверить препарат";
+        actions.append(button(label, () => {
             if (editor.valid()) requestRun("/api/approve", {approve: true, run_id: run.run_id, case: editor.draft}, container);
         }, "primary"));
         actions.append(button("Отменить", () => requestRun("/api/approve", {approve: false, run_id: run.run_id}, container)));
@@ -357,6 +508,7 @@ async function requestRun(path, payload, output) {
 
 function ask(question) {
     if (!question || busy || waiting) return;
+    choiceSource = null;
     byId("welcome")?.remove();
     const user = node("article", "", "message user");
     user.append(node("p", question));
@@ -373,6 +525,13 @@ function ask(question) {
 byId("form").addEventListener("submit", (event) => {
     event.preventDefault();
     ask(byId("question").value.trim());
+});
+byId("new-case").addEventListener("click", () => {
+    if (busy || waiting) return;
+    byId("welcome")?.remove();
+    const output = node("article", "", "message assistant");
+    byId("chat").append(output);
+    requestRun("/api/case/new", {}, output);
 });
 document.querySelectorAll(".example").forEach((item) => item.addEventListener("click", () => {
     if (!item.dataset.demo) return ask(item.dataset.query);

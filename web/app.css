@@ -88,10 +88,28 @@ input { accent-color: var(--green); }
 .therapy-table th:first-child { width: 25%; }
 .therapy-table th:last-child { width: 24%; }
 .therapy-table .contraindicated td:nth-child(2) strong { color: #a12621; }
-.therapy-table .incomplete td:nth-child(2) strong { color: var(--warn); }
+.therapy-table :is(.incomplete, .caution) td:nth-child(2) strong { color: var(--warn); }
 .therapy-table a { margin: 0 0 4px; font-size: .77rem; }
 .answer-evidence { margin: 8px 0; }
 .answer-evidence p { margin: 6px 0 2px; }
+.workflow-steps { display: flex; flex-wrap: wrap; list-style: none; gap: .35rem; padding: 0; margin: 0 0 .75rem; }
+.workflow-steps li { padding: .2rem .5rem; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: .77rem; }
+.workflow-steps [aria-current="step"] { border-color: var(--green); color: var(--green); font-weight: 650; background: var(--soft); }
+.option-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: .65rem; margin: .75rem 0; }
+.therapy-option { padding: .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--pane); }
+.therapy-option:has(input:checked) { border-color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
+.option-choice { display: flex; align-items: baseline; gap: .4rem; cursor: pointer; margin-bottom: .4rem; }
+.option-choice input { flex: none; }
+.option-basis { font-size: .87rem; color: var(--muted); }
+.dose-reference { border-top: 1px solid var(--line); padding-top: .45rem; margin: .5rem 0; font-size: .85rem; }
+.therapy-option a { font-size: .78rem; margin-bottom: 0; }
+.option-alert { color: var(--warn); font-size: .82rem; }
+.plan-actions { display: flex; gap: .7rem; align-items: center; margin: .75rem 0; flex-wrap: wrap; }
+.plan-summary { border-inline-start: 3px solid var(--green); background: var(--soft); padding: .6rem .7rem; }
+.plan-summary.manual_review { border-color: var(--warn); background: #fff7ec; }
+.plan-summary.blocked { border-color: #a12621; background: #fff1ef; }
+.decision-panel { margin: .75rem 0; border-top: 1px solid var(--line); padding-top: .7rem; }
+.decision-panel textarea { margin: .35rem 0; }
 @media (max-width: 800px) {
   .masthead, .workspace { padding-left: 12px; padding-right: 12px; }
   .workspace { grid-template-columns: 1fr; }

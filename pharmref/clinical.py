@@ -12,7 +12,8 @@ STATUS = {
     "contraindicated": "Найдено противопоказание",
     "incomplete": "Недостаточно данных для проверки",
     "already_listed": "Уже в текущей терапии",
-    "no_match": "Совпадений в проверенных правилах нет",
+    "no_match": "Загруженные правила не выявили ограничения",
+    "caution": "Инструкция требует осторожности",
     "non_drug": "Немедикаментозный вариант",
 }
 ASTEXT = {
@@ -56,6 +57,122 @@ def canonical_qt(question):
         value = float(match[1].replace(",", "."))
         values.append(value if match[2] in {"мс", "ms"} else value * 1000)
     return f"Рассчитай QTc: QT {values[0]:.3f} мс, RR {values[1]:.3f} мс"
+
+
+def check_choices(case, options, index, evidence, fragments, check_new_pairs=False):
+    candidates = [option["id"] for option in options if option["id"] != "psychotherapy"]
+    if not candidates:
+        return {}
+    args = {"candidates": candidates, "medications": case["medications"], "check_new_pairs": check_new_pairs}
+    if case["crcl_ml_min"] >= 0:
+        args["crcl_ml_min"] = case["crcl_ml_min"]
+    result = yield Call("mcp_constraints", "check_medication_constraints", args,
+                        lambda: call_tool("check_medication_constraints", args),
+                        lambda data: {"checked_count": len(data["checks"]),
+                                      "compared_selected_pairs": check_new_pairs,
+                                      "matched_rules": sum(len(row["matches"]) for row in data["checks"])},
+                        hidden=tuple(args))
+    by_id = {row["id"]: row for row in result["checks"]}
+    if set(by_id) != set(candidates):
+        raise Stop("mcp_constraints", "citation_failed")
+    ids = {row["label"] for row in by_id.values()}
+    ids.update(match["fragment"] for row in by_id.values() for match in row["matches"])
+    labels = rag.get_fragments(ids, index)
+    if set(labels) != ids:
+        raise Stop("mcp_constraints", "citation_failed")
+    fragments.update(labels)
+    for row in by_id.values():
+        label_id = row["label"]
+        evidence.setdefault(label_id, [labels[label_id]["text"]])
+        for match in row["matches"]:
+            texts = evidence.setdefault(match["fragment"], [])
+            if match["text"] not in texts:
+                texts.append(match["text"])
+    return by_id
+
+
+def therapy_rows(options, by_id, case):
+    rows = []
+    for option in options:
+        checked_drug = by_id.get(option["id"])
+        unchecked_pairs, matches = [], []
+        current_note = None
+        if checked_drug:
+            status_key = checked_drug["status"]
+            status = STATUS[status_key]
+            conditions = [match["text"] for match in checked_drug["matches"]]
+            conditions.extend(FLAG_NAMES[flag] for flag in checked_drug["flags"])
+            unchecked_pairs = [MEDICINE_NAMES[medication] for medication in checked_drug["unchecked_pairs"]]
+            if unchecked_pairs and status_key == "incomplete":
+                status = "Сочетания без загруженных правил"
+            if checked_drug["already_listed"]:
+                current_note = "Это действующее вещество уже есть в карточке."
+            matches = [{**match, "with_name": MEDICINE_NAMES.get(match["with"])} for match in checked_drug["matches"]]
+            source_ids = [option.get("evidence"), option.get("strategy"), checked_drug["label"],
+                          *(match["fragment"] for match in matches)]
+        else:
+            status_key, status, conditions = "non_drug", STATUS["non_drug"], []
+            source_ids = [option["evidence"]]
+        if option.get("dose"):
+            source_ids.append(option["dose"])
+        if option["id"] == "psychotherapy":
+            basis = ("Психотерапию можно обсудить как самостоятельный вариант в отдельных случаях."
+                     if case["severity"] == "mild" else "Психотерапию можно обсудить в составе плана лечения.")
+        elif not option.get("evidence"):
+            basis = "Проверяется вариант, который указал врач."
+        elif case["stage"] == "review":
+            basis = "Пример из учебной выборки для обсуждения смены препарата после пересмотра курса."
+        elif option["id"] == "mirtazapine":
+            basis = "Миртазапин отдельно указан среди вариантов для умеренного депрессивного эпизода."
+        else:
+            basis = f"{option['group']} входит в число вариантов, рассматриваемых для этого этапа и степени тяжести."
+        rows.append({"id": option["id"], "name": option["name"], "group": option["group"], "status": status,
+                     "status_key": status_key, "conditions": conditions, "basis": basis, "matches": matches,
+                     "unchecked_pairs": unchecked_pairs, "current_note": current_note,
+                     "dose": {"text": option["dose_text"], "id": option["dose"]} if option.get("dose") else None,
+                     "references": list(dict.fromkeys(source for source in source_ids if source))})
+    return rows
+
+
+def publish_evidence(harness, catalog, response, evidence, fragments):
+    paragraphs = [{"id": fragment_id, "text": text} for fragment_id, texts in evidence.items() for text in texts]
+    yield from harness.verify_citations(catalog, paragraphs, evidence)
+    response["answer"] = [{**item, "url": fragments[item["id"]]["url"],
+                           "version": fragments[item["id"]]["version"]} for item in paragraphs]
+    existing = {row["id"] for row in response["hits"]}
+    response["hits"].extend({**fragment, "score": None}
+                            for fragment_id, fragment in fragments.items() if fragment_id not in existing)
+
+
+def plan_workflow(harness, response, source, selected):
+    catalog = SkillCatalog()
+    yield from harness.open_skills(catalog)
+    previous = source["therapy"]
+    case = previous["case"]
+    options = []
+    ids = set(selected)
+    for row in previous["rows"]:
+        if row["id"] in ids:
+            option = previous["options_by_id"][row["id"]]
+            options.append(option)
+    evidence = {}
+    fragments = {}
+    inherited = {key for option in options for key in (option.get("evidence"), option.get("strategy"), option.get("dose")) if key}
+    fragments.update(rag.get_fragments(inherited, harness.index))
+    if set(fragments) != inherited:
+        raise Stop("plan_check", "citation_failed")
+    for item in fragments.values():
+        evidence[item["id"]] = [item["text"]]
+    by_id = yield from check_choices(case, options, harness.index, evidence, fragments, check_new_pairs=True)
+    rows = therapy_rows(options, by_id, case)
+    blocked = any(row["status_key"] in {"contraindicated", "already_listed"} or row["current_note"] for row in rows)
+    needs_review = len(by_id) > 0
+    status = "blocked" if blocked else "manual_review" if needs_review else "clinician_decision"
+    response["routing"] = {"source": "confirmed_edit", "tool": "check_medication_constraints"}
+    yield from publish_evidence(harness, catalog, response, evidence, fragments)
+    response["therapy"] = {"phase": "plan", "rows": rows, "notice": MANUAL, "case": case,
+                           "selection": list(selected), "assessment": status,
+                           "source_run_id": source["run_id"]}
 
 
 def workflow(harness, response, question, prior_drug, prior_case, top_k, threshold, model, reopened=None):
@@ -127,68 +244,25 @@ def workflow(harness, response, question, prior_drug, prior_case, top_k, thresho
         for fragment_id in found["evidence"]:
             evidence[fragment_id] = [guidelines[fragment_id]["text"]]
         fragments.update(guidelines)
+        dose_ids = {option["dose"] for option in options if option.get("dose")}
+        doses = rag.get_fragments(dose_ids, harness.index)
+        if set(doses) != dose_ids:
+            raise Stop("mcp_options", "citation_failed")
+        for option in options:
+            if option.get("dose"):
+                dose = doses[option["dose"]]
+                if dose["text"] != option["dose_text"] or dose["drug"] != option["id"]:
+                    raise Stop("mcp_options", "citation_failed")
+                evidence[dose["id"]] = [option["dose_text"]]
+        fragments.update(doses)
         response["review_needed"] = found["review_needed"]
     else:
         options = [{"id": case["candidate"], "name": MEDICINE_NAMES[case["candidate"]],
                     "group": "Вариант, указанный врачом"}]
 
-    candidates = [option["id"] for option in options if option["id"] != "psychotherapy"]
-    by_id = {}
-    if candidates:
-        args = {"candidates": candidates, "medications": case["medications"]}
-        if case["crcl_ml_min"] >= 0:
-            args["crcl_ml_min"] = case["crcl_ml_min"]
-        result = yield Call("mcp_constraints", "check_medication_constraints", args,
-                            lambda: call_tool("check_medication_constraints", args),
-                            lambda data: {"checked_count": len(data["checks"]),
-                                          "matched_rules": sum(len(row["matches"]) for row in data["checks"])},
-                            hidden=tuple(args))
-        by_id = {row["id"]: row for row in result["checks"]}
-        if set(by_id) != set(candidates):
-            raise Stop("mcp_constraints", "citation_failed")
-        label_ids = {row["label"] for row in by_id.values()}
-        labels = rag.get_fragments(label_ids, harness.index)
-        if set(labels) != label_ids:
-            raise Stop("mcp_constraints", "citation_failed")
-        fragments.update(labels)
-        for row in by_id.values():
-            evidence.setdefault(row["label"], [])
-            label_text = labels[row["label"]]["text"]
-            if label_text not in evidence[row["label"]]:
-                evidence[row["label"]].append(label_text)
-            for match in row["matches"]:
-                if match["fragment"] != row["label"]:
-                    raise Stop("mcp_constraints", "citation_failed")
-                evidence[row["label"]].append(match["text"])
-
-    rows = []
-    for option in options:
-        checked_drug = by_id.get(option["id"])
-        unchecked_pairs = []
-        current_note = None
-        if checked_drug:
-            status = STATUS[checked_drug["status"]]
-            conditions = [match["text"] for match in checked_drug["matches"]]
-            conditions.extend(FLAG_NAMES[flag] for flag in checked_drug["flags"])
-            unchecked_pairs = [MEDICINE_NAMES[medication] for medication in checked_drug["unchecked_pairs"]]
-            if unchecked_pairs and checked_drug["status"] == "incomplete":
-                status = "Сочетания без загруженных правил"
-            if checked_drug["already_listed"]:
-                current_note = "Это действующее вещество уже указано в карточке. Повторное назначение не предлагается."
-            source_ids = [option.get("evidence"), option.get("strategy"), checked_drug["label"]]
-        else:
-            status, conditions = STATUS["non_drug"], []
-            source_ids = [option["evidence"]]
-        rows.append({"name": option["name"], "group": option["group"], "status": status,
-                     "status_key": checked_drug["status"] if checked_drug else "non_drug", "conditions": conditions,
-                     "unchecked_pairs": unchecked_pairs, "current_note": current_note,
-                     "references": [fragment_id for fragment_id in source_ids if fragment_id]})
-
-    paragraphs = [{"id": fragment_id, "text": text} for fragment_id, texts in evidence.items() for text in texts]
-    yield from harness.verify_citations(catalog, paragraphs, evidence)
-    response["answer"] = [{**item, "url": fragments[item["id"]]["url"],
-                           "version": fragments[item["id"]]["version"]} for item in paragraphs]
-    existing = {row["id"] for row in response["hits"]}
-    response["hits"].extend({**fragment, "score": None}
-                            for fragment_id, fragment in fragments.items() if fragment_id not in existing)
-    response["therapy"] = {"rows": rows, "notice": MANUAL, "case": case}
+    by_id = yield from check_choices(case, options, harness.index, evidence, fragments)
+    rows = therapy_rows(options, by_id, case)
+    yield from publish_evidence(harness, catalog, response, evidence, fragments)
+    response["therapy"] = {"phase": "options" if tool == "find_treatment_options" else "direct_check",
+                           "rows": rows, "notice": MANUAL, "case": case,
+                           "options_by_id": {option["id"]: option for option in options}}

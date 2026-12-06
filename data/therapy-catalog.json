@@ -1,11 +1,11 @@
 {
   "options": [
-    {"id":"sertraline","name":"Сертралин","group":"СИОЗС","label":"zoloft-contra-v2","severities":["mild","moderate"]},
-    {"id":"escitalopram","name":"Эсциталопрам","group":"СИОЗС","label":"cipralex-contra-v2","severities":["mild","moderate"]},
-    {"id":"fluoxetine","name":"Флуоксетин","group":"СИОЗС","label":"fluoxetine-label-v1","severities":["mild","moderate"]},
-    {"id":"paroxetine","name":"Пароксетин","group":"СИОЗС","label":"paroxetine-label-v1","severities":["mild","moderate"]},
-    {"id":"duloxetine","name":"Дулоксетин","group":"СИОЗСН","label":"duloxetine-label-v1","severities":["moderate"]},
-    {"id":"mirtazapine","name":"Миртазапин","group":"Тетрациклический антидепрессант","label":"mirtazapine-label-v1","severities":["moderate"]}
+    {"id":"sertraline","name":"Сертралин","group":"СИОЗС","label":"zoloft-contra-v2","dose":"zoloft-dose-v1","severities":["mild","moderate"]},
+    {"id":"escitalopram","name":"Эсциталопрам","group":"СИОЗС","label":"cipralex-contra-v2","dose":"cipralex-dose-v1","severities":["mild","moderate"]},
+    {"id":"fluoxetine","name":"Флуоксетин","group":"СИОЗС","label":"fluoxetine-label-v1","dose":"fluoxetine-dose-v1","severities":["mild","moderate"]},
+    {"id":"paroxetine","name":"Пароксетин","group":"СИОЗС","label":"paroxetine-label-v1","dose":"paxil-dose-v1","severities":["moderate"]},
+    {"id":"duloxetine","name":"Дулоксетин","group":"СИОЗСН","label":"duloxetine-label-v1","dose":"simbalta-dose-v1","severities":["moderate"]},
+    {"id":"mirtazapine","name":"Миртазапин","group":"Тетрациклический антидепрессант","label":"mirtazapine-label-v1","dose":"remeron-dose-v1","severities":["moderate"]}
   ],
   "rules": [
     {"id":"sertraline-pimozide","drug":"sertraline","medication":"pimozide","fragment":"zoloft-contra-v2","text":"В карточке Золофта одновременное применение пимозида и сертралина указано как противопоказанное."},
@@ -16,6 +16,7 @@
     {"id":"paroxetine-pimozide","drug":"paroxetine","medication":"pimozide","fragment":"paroxetine-label-v1","text":"В карточке пароксетина пимозид указан среди противопоказанных сочетаний."},
     {"id":"paroxetine-thioridazine","drug":"paroxetine","medication":"thioridazine","fragment":"paroxetine-label-v1","text":"В карточке пароксетина тиоридазин указан среди противопоказанных сочетаний."},
     {"id":"paroxetine-maoi","drug":"paroxetine","medication":"maoi","fragment":"paroxetine-label-v1","text":"В карточке пароксетина одновременный приём ингибиторов МАО указан в противопоказаниях."},
+    {"id":"paroxetine-other-ssri","drug":"paroxetine","medication_group":"СИОЗС","level":"caution","fragment":"paxil-ssri-v1","text":"В инструкции Паксила сочетание с другими СИОЗС требует осторожности и наблюдения из-за риска серотонинового синдрома."},
     {"id":"duloxetine-maoi","drug":"duloxetine","medication":"maoi","fragment":"duloxetine-label-v1","text":"В карточке дулоксетина одновременное применение ингибиторов МАО указано в противопоказаниях."},
     {"id":"duloxetine-cyp1a2-fluvoxamine","drug":"duloxetine","medication":"fluvoxamine","fragment":"duloxetine-label-v1","text":"Флувоксамин указан среди сильных ингибиторов CYP1A2, сочетание с которыми противопоказано в карточке дулоксетина."},
     {"id":"duloxetine-cyp1a2-ciprofloxacin","drug":"duloxetine","medication":"ciprofloxacin","fragment":"duloxetine-label-v1","text":"Ципрофлоксацин указан среди сильных ингибиторов CYP1A2, сочетание с которыми противопоказано в карточке дулоксетина."},

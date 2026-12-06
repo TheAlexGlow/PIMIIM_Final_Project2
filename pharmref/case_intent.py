@@ -9,6 +9,8 @@ CASE_TOOLS = ("find_treatment_options", "check_medication_constraints")
 MODEL_ROUTES = (*CASE_TOOLS, "calculate_qtcf", "lookup_label_row", "reference_search", "outside_scope")
 CASE_FIELDS = {
     "adult": choice("yes", "no", "unknown"),
+    "age": {"type": "integer", "minimum": -1, "maximum": 130},
+    "sex": choice("female", "male", "unknown"),
     "diagnosis": choice("episode", "recurrent", "unknown", "other"),
     "severity": choice("mild", "moderate", "severe", "unknown"),
     "stage": choice("initial", "review", "unknown"),
@@ -57,7 +59,7 @@ SYMPTOMS = {
 
 
 def blank_case(prior=None):
-    data = {"adult": "unknown", "diagnosis": "unknown", "severity": "unknown", "stage": "unknown",
+    data = {"adult": "unknown", "age": -1, "sex": "unknown", "diagnosis": "unknown", "severity": "unknown", "stage": "unknown",
             "candidate": "unknown", "previous": "unknown", "medications": [], "symptoms": [],
             "crcl_ml_min": -1}
     if prior:
@@ -102,10 +104,15 @@ def fill_draft(question, prior=None):
     text = normalized(question)
     case = blank_case(prior)
     age = re.search(r"\b(\d{1,3})\s+(?:лет|года|год)\b", text)
-    if age and (re.search(r"пациент|возраст|мужчин|женщин|человек", text) or age.start() == 0):
-        case["adult"] = "yes" if 18 <= int(age[1]) <= 120 else "no"
+    if age and int(age[1]) <= 130 and (re.search(r"пациент|возраст|мужчин|женщин|человек", text) or age.start() == 0):
+        case["age"] = int(age[1])
+        case["adult"] = "yes" if case["age"] >= 18 else "no"
     elif re.search(r"\bвзросл[а-я]+", text):
         case["adult"] = "yes"
+    if re.search(r"\b(?:мужчина|мужской пол)\b", text):
+        case["sex"] = "male"
+    elif re.search(r"\b(?:женщина|женский пол)\b", text):
+        case["sex"] = "female"
     if re.search(r"\bf33\b|рекуррентн[а-я]* депресс", text):
         case["diagnosis"] = "recurrent"
     elif re.search(r"\bf32\b|депрессивн[а-я]* эпизод", text):

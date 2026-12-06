@@ -4,6 +4,10 @@ from .schemas import choice, object_schema
 
 CATALOG = load_json(DATA / "therapy-catalog.json")
 MEDICINES = {item["id"]: item for item in CATALOG["options"]}
+DOSE_EXCERPTS = {
+    fragment_id: text for doc in load_json(DATA / "therapy-doses.json")
+    for kind, fragment_id, _, text in doc["sections"] if kind == "dosage"
+}
 MEDICINE_NAMES = {
     **{key: item["name"] for key, item in MEDICINES.items()},
     "pimozide": "Пимозид", "thioridazine": "Тиоридазин",
@@ -35,6 +39,7 @@ CLINICAL_SCHEMAS = {
         "medications": {"type": "array", "items": choice(*MEDICINE_NAMES), "maxItems": 20,
                         "uniqueItems": True},
         "crcl_ml_min": {"type": "number", "minimum": 0, "maximum": 400},
+        "check_new_pairs": {"type": "boolean"},
     }, ("candidates", "medications")),
 }
 
@@ -54,9 +59,10 @@ def find_treatment_options(stage, severity, review_adequate, escalation_unsuitab
         return {"evidence": evidence, "options": [], "review_needed": True}
 
     for item in MEDICINES.values():
-        if severity not in item["severities"] or item["id"] == previous:
+        if severity not in item["severities"] or (stage == "review" and item["id"] == previous):
             continue
-        option = {key: item[key] for key in ("id", "name", "group", "label")}
+        option = {key: item[key] for key in ("id", "name", "group", "label", "dose")}
+        option["dose_text"] = DOSE_EXCERPTS[option["dose"]]
         option["evidence"] = severity_id
         if stage == "review":
             option["strategy"] = "depression-switch-2024"
@@ -64,38 +70,53 @@ def find_treatment_options(stage, severity, review_adequate, escalation_unsuitab
     return {"evidence": evidence, "options": options, "review_needed": False}
 
 
-def check_medication_constraints(candidates, medications, crcl_ml_min=None):
-    medication_keys = {
-        name: set(MAOI_SPECIFICITY[:MAOI_SPECIFICITY.index(name) + 1])
-        if name in MAOI_SPECIFICITY else {name}
-        for name in medications
-    }
-    meds = set().union(*medication_keys.values())
+def medication_matches(rule, name):
+    keys = (MAOI_SPECIFICITY[:MAOI_SPECIFICITY.index(name) + 1]
+            if name in MAOI_SPECIFICITY else (name,))
+    return rule.get("medication") in keys or (
+        "medication_group" in rule and rule["medication_group"] == MEDICINES.get(name, {}).get("group"))
+
+
+def rule_result(rule, peer=None):
+    return {"id": rule["id"], "fragment": rule["fragment"], "text": rule["text"],
+            "level": rule.get("level", "contraindicated"), "with": peer}
+
+
+def check_medication_constraints(candidates, medications, crcl_ml_min=None, check_new_pairs=False):
+    all_rules = CATALOG["rules"]
+    peers = list(dict.fromkeys([*medications, *(candidates if check_new_pairs else [])]))
     results = []
     for name in candidates:
         option = MEDICINES[name]
-        checks = [rule for rule in CATALOG["rules"] if rule["drug"] == name]
+        checks = [rule for rule in all_rules if rule["drug"] == name]
         matched = [
-            {"id": rule["id"], "fragment": rule["fragment"], "text": rule["text"]}
+            rule_result(rule)
             for rule in checks
-            if rule.get("medication") in meds
-            or ("crcl_below" in rule and crcl_ml_min is not None and crcl_ml_min < rule["crcl_below"])
+            if "crcl_below" in rule and crcl_ml_min is not None and crcl_ml_min < rule["crcl_below"]
         ]
         flags = []
         pair_keys = {rule["medication"] for rule in checks if "medication" in rule}
-        unchecked_pairs = [
-            medication for medication, keys in medication_keys.items()
-            if medication != name and not keys & pair_keys
-        ]
+        unchecked_pairs = []
+        for peer in peers:
+            if peer == name:
+                continue
+            known = [rule for rule in checks if medication_matches(rule, peer)]
+            known += [rule for rule in all_rules if rule["drug"] == peer and medication_matches(rule, name)]
+            if known:
+                matched.extend(rule_result(rule, peer) for rule in known)
+            else:
+                unchecked_pairs.append(peer)
         if any(medication in MAOI_SPECIFICITY[:-1] for medication in unchecked_pairs) and pair_keys.intersection(MAOI_SPECIFICITY):
             flags.append("maoi_type_unknown")
         if name == "duloxetine" and crcl_ml_min is None:
             flags.append("crcl_missing")
-        already_listed = name in medication_keys
-        if matched:
+        already_listed = name in medications
+        if any(match["level"] == "contraindicated" for match in matched):
             status = "contraindicated"
         elif already_listed:
             status = "already_listed"
+        elif matched:
+            status = "caution"
         elif unchecked_pairs or flags:
             status = "incomplete"
         else:
