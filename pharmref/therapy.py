@@ -10,16 +10,16 @@ MEDICINE_NAMES = {
     "fluvoxamine": "Флувоксамин", "ciprofloxacin": "Ципрофлоксацин",
     "maoi": "Ингибитор МАО, тип не указан", "irreversible-maoi": "Необратимый ингибитор МАО",
     "nonselective-irreversible-maoi": "Неселективный необратимый ингибитор МАО",
-    "other": "Другое лекарство вне справочника",
+    "other": "Другое лекарство без указанного названия",
 }
 LABEL_IDS = {item["label"] for item in MEDICINES.values()}
-MANUAL = "Проверка охватывает только правила учебного каталога. Сверьте полную инструкцию и весь список назначений."
+MANUAL = ("Проверка использует загруженную подборку правил из инструкций Vidal.ru и РЛС. "
+          "Отсутствие совпадений не подтверждает совместимость препаратов.")
 FLAG_NAMES = {
-    "medication_outside_catalog": "В списке есть лекарство за пределами каталога взаимодействий.",
-    "maoi_type_unknown": "Нужно уточнить тип ингибитора МАО.",
+    "maoi_type_unknown": "Для проверки этой пары уточните тип ингибитора МАО.",
     "crcl_missing": "Клиренс креатинина в мл/мин не указан. Проверка этого ограничения неполная.",
-    "already_listed": "Действующее вещество уже есть в списке текущих лекарств.",
 }
+MAOI_SPECIFICITY = ("maoi", "irreversible-maoi", "nonselective-irreversible-maoi")
 MAX_OPTIONS = len(MEDICINES)
 CLINICAL_SCHEMAS = {
     "find_treatment_options": object_schema({
@@ -65,11 +65,12 @@ def find_treatment_options(stage, severity, review_adequate, escalation_unsuitab
 
 
 def check_medication_constraints(candidates, medications, crcl_ml_min=None):
-    meds = set(medications)
-    if "nonselective-irreversible-maoi" in meds:
-        meds.add("irreversible-maoi")
-    if "irreversible-maoi" in meds:
-        meds.add("maoi")
+    medication_keys = {
+        name: set(MAOI_SPECIFICITY[:MAOI_SPECIFICITY.index(name) + 1])
+        if name in MAOI_SPECIFICITY else {name}
+        for name in medications
+    }
+    meds = set().union(*medication_keys.values())
     results = []
     for name in candidates:
         option = MEDICINES[name]
@@ -81,27 +82,25 @@ def check_medication_constraints(candidates, medications, crcl_ml_min=None):
             or ("crcl_below" in rule and crcl_ml_min is not None and crcl_ml_min < rule["crcl_below"])
         ]
         flags = []
-        if "other" in meds:
-            flags.append("medication_outside_catalog")
-        # A known medication name can still be outside this candidate's pairwise rule coverage.
         pair_keys = {rule["medication"] for rule in checks if "medication" in rule}
-        uncovered = set(medications) - {"other", name}
-        if "nonselective-irreversible-maoi" in uncovered and pair_keys & {
-            "maoi", "irreversible-maoi", "nonselective-irreversible-maoi"
-        }:
-            uncovered.discard("nonselective-irreversible-maoi")
-        if "irreversible-maoi" in uncovered and pair_keys & {"maoi", "irreversible-maoi"}:
-            uncovered.discard("irreversible-maoi")
-        if uncovered - pair_keys:
-            if "medication_outside_catalog" not in flags:
-                flags.append("medication_outside_catalog")
-        if "maoi" in meds and name in {"sertraline", "escitalopram"} and not pair_keys & meds:
+        unchecked_pairs = [
+            medication for medication, keys in medication_keys.items()
+            if medication != name and not keys & pair_keys
+        ]
+        if any(medication in MAOI_SPECIFICITY[:-1] for medication in unchecked_pairs) and pair_keys.intersection(MAOI_SPECIFICITY):
             flags.append("maoi_type_unknown")
         if name == "duloxetine" and crcl_ml_min is None:
             flags.append("crcl_missing")
-        if name in meds:
-            flags.append("already_listed")
-        status = "contraindicated" if matched else "incomplete" if flags else "no_match"
+        already_listed = name in medication_keys
+        if matched:
+            status = "contraindicated"
+        elif already_listed:
+            status = "already_listed"
+        elif unchecked_pairs or flags:
+            status = "incomplete"
+        else:
+            status = "no_match"
         results.append({"id": name, "name": option["name"], "label": option["label"],
-                        "status": status, "matches": matched, "flags": flags})
+                        "status": status, "matches": matched, "flags": flags,
+                        "unchecked_pairs": unchecked_pairs, "already_listed": already_listed})
     return {"checks": results}

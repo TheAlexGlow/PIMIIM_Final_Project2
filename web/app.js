@@ -127,6 +127,8 @@ function caseEditor(run) {
     const choosingTherapy = run.routing.tool === "find_treatment_options";
     element.append(node("h3", "Карточка случая"));
     const grid = node("div", "", "case-grid");
+    const severityHint = node("p", "Подбор для тяжёлой степени недоступен. После подтверждения можно открыть соответствующий раздел рекомендаций.", "hint");
+    severityHint.hidden = draft.severity !== "severe";
     const medicineOptions = {unknown: "Уточнить", ...Object.fromEntries(candidates.map((id) => [id, medicines[id]]))};
 
     function select(key, title, values) {
@@ -142,6 +144,7 @@ function caseEditor(run) {
         control.addEventListener("change", () => {
             draft[key] = control.value;
             if (key === "stage" && reviewFields) reviewFields.hidden = control.value !== "review";
+            if (key === "severity") severityHint.hidden = control.value !== "severe";
         });
         label.append(control);
         return label;
@@ -176,6 +179,7 @@ function caseEditor(run) {
     crcl.append(value);
     grid.append(crcl);
     element.append(grid);
+    if (choosingTherapy) element.append(severityHint);
     if (draft.symptoms.length) {
         element.append(node("p", "Распознано в тексте: " + draft.symptoms.map((key) => symptoms[key]).join(", "), "hint"));
     }
@@ -244,7 +248,14 @@ function therapyTable(run) {
             medicine.append(node("strong", row.name), node("p", row.group, "hint"));
             const check = line.insertCell();
             check.append(node("strong", row.status));
+            if (row.current_note) check.append(node("p", row.current_note, "hint"));
             for (const text of row.conditions) check.append(node("p", text, "hint"));
+            if (row.unchecked_pairs.length) {
+                const coverage = node("p", "", "hint");
+                coverage.append(node("strong", "В загруженной базе нет правила для пары с "));
+                coverage.append(document.createTextNode(row.unchecked_pairs.join(", ") + "."));
+                check.append(coverage);
+            }
             const references = line.insertCell();
             for (const id of row.references) references.append(citationLink(run, id));
         }

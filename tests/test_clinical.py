@@ -67,6 +67,24 @@ class ClinicalFlowTests(unittest.TestCase):
         self.assertEqual(row["status_key"], "contraindicated")
         self.assertEqual(len(row["conditions"]), 2)
 
+    def test_existing_drug_and_missing_pair_have_separate_messages(self):
+        run = self.harness.start_assistant(INITIAL)
+        result = run.advance(True, confirmed(run.advance(), medications=["sertraline", "mirtazapine"]))
+        rows = {row["name"]: row for row in result["therapy"]["rows"]}
+        self.assertEqual(rows["Сертралин"]["status_key"], "already_listed")
+        self.assertEqual(rows["Сертралин"]["unchecked_pairs"], ["Миртазапин"])
+        self.assertTrue(rows["Сертралин"]["current_note"])
+        self.assertEqual(rows["Флуоксетин"]["status_key"], "incomplete")
+        self.assertEqual(rows["Флуоксетин"]["unchecked_pairs"], ["Сертралин", "Миртазапин"])
+
+    def test_severe_case_explains_its_scope_and_returns_a_reference_only(self):
+        run = self.harness.start_assistant(INITIAL)
+        result = run.advance(True, confirmed(run.advance(), severity="severe"))
+        self.assertEqual(result["stop"]["reason"], "unsupported_severe")
+        self.assertEqual(result["answer"], [])
+        self.assertIn("3.1.3", result["external_sources"][0]["source"])
+        self.assertFalse(any(row["tool"] == "find_treatment_options" for row in result["trace"]))
+
     def test_review_branch_requires_confirmation_before_showing_switch_options(self):
         run = self.harness.start_assistant(REVIEW)
         result = run.advance(True, confirmed(run.advance()))

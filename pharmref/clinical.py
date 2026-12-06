@@ -10,7 +10,8 @@ from .therapy import FLAG_NAMES, MANUAL, MEDICINE_NAMES
 
 STATUS = {
     "contraindicated": "Найдено противопоказание",
-    "incomplete": "Проверка неполная",
+    "incomplete": "Недостаточно данных для проверки",
+    "already_listed": "Уже в текущей терапии",
     "no_match": "Совпадений в проверенных правилах нет",
     "non_drug": "Немедикаментозный вариант",
 }
@@ -90,6 +91,12 @@ def workflow(harness, response, question, prior_drug, prior_case, top_k, thresho
                          lambda: catalog.run_script("scope-check", "check_case.py", {"tool": tool, "case": case}),
                          lambda result: {"gate": result.get("stop", "allowed"), "missing_fields": result["missing"]})
     if checked.get("stop"):
+        if checked["stop"] == "unsupported_severe":
+            response["external_sources"] = [{
+                "source": "Клинические рекомендации № 301, разделы 3.1.3 и 3.1.4",
+                "url": "https://www.consultant.ru/document/cons_doc_LAW_484489/d3591e3913a07847397e36ca9dc269139dcfaa60/",
+                "verified_title": True,
+            }]
         raise Stop("case_scope", checked["stop"])
     if checked["missing"]:
         response["case_missing"] = [MISSING[field] for field in checked["missing"]]
@@ -157,16 +164,24 @@ def workflow(harness, response, question, prior_drug, prior_case, top_k, thresho
     rows = []
     for option in options:
         checked_drug = by_id.get(option["id"])
+        unchecked_pairs = []
+        current_note = None
         if checked_drug:
             status = STATUS[checked_drug["status"]]
             conditions = [match["text"] for match in checked_drug["matches"]]
             conditions.extend(FLAG_NAMES[flag] for flag in checked_drug["flags"])
+            unchecked_pairs = [MEDICINE_NAMES[medication] for medication in checked_drug["unchecked_pairs"]]
+            if unchecked_pairs and checked_drug["status"] == "incomplete":
+                status = "Сочетания без загруженных правил"
+            if checked_drug["already_listed"]:
+                current_note = "Это действующее вещество уже указано в карточке. Повторное назначение не предлагается."
             source_ids = [option.get("evidence"), option.get("strategy"), checked_drug["label"]]
         else:
             status, conditions = STATUS["non_drug"], []
             source_ids = [option["evidence"]]
         rows.append({"name": option["name"], "group": option["group"], "status": status,
                      "status_key": checked_drug["status"] if checked_drug else "non_drug", "conditions": conditions,
+                     "unchecked_pairs": unchecked_pairs, "current_note": current_note,
                      "references": [fragment_id for fragment_id in source_ids if fragment_id]})
 
     paragraphs = [{"id": fragment_id, "text": text} for fragment_id, texts in evidence.items() for text in texts]
