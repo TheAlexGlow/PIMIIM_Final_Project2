@@ -97,9 +97,17 @@ class Harness:
 
         def workflow():
             arguments = {"drug": drug}
-            match = yield Call("source_lookup", "check_source_page", arguments,
-                               lambda: check_source_page(drug), lambda item: {"verified_title": item["verified_title"]})
             source, url, _ = PAGES[drug]
+
+            def read_source():
+                try:
+                    return check_source_page(drug)
+                except (OSError, ValueError):
+                    response["external_sources"] = [{"source": source, "url": url, "verified_title": False}]
+                    raise
+
+            match = yield Call("source_lookup", "check_source_page", arguments,
+                               read_source, lambda item: {"verified_title": item["verified_title"] is True})
             response["external_sources"] = [{"source": source, "url": url,
                                              "verified_title": match["verified_title"] is True}]
 

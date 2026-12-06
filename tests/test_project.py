@@ -127,6 +127,14 @@ class ProjectIntegrationTests(unittest.TestCase):
         self.assertTrue(result["external_sources"][0]["verified_title"])
         self.assertNotIn("private text", json.dumps(result, ensure_ascii=False))
 
+        with patch("pharmref.harness.check_source_page", side_effect=OSError("network unavailable")):
+            run = self.harness.start_source_check("escitalopram")
+            run.advance()
+            result = run.advance(True)
+        self.assertEqual(result["stop"]["reason"], "source_unavailable")
+        self.assertEqual(result["external_sources"], [{"source": "РЛС",
+            "url": "https://www.rlsnet.ru/drugs/cipraleks-24934", "verified_title": False}])
+
 
 if __name__ == "__main__":
     unittest.main()

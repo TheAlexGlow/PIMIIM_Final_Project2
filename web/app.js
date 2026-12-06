@@ -110,7 +110,9 @@ function renderRun(container, run) {
         container.append(citation);
     }
     for (const source of run.external_sources) {
-        container.append(node("p", source.verified_title ? "Карточка найдена у источника." : "Заголовок карточки не удалось подтвердить."));
+        if (!run.stop) {
+            container.append(node("p", source.verified_title ? "Карточка найдена у источника." : "Заголовок карточки не удалось подтвердить."));
+        }
         container.append(sourceLink(source.source, source.url));
     }
     const actions = node("div", "", "actions");
