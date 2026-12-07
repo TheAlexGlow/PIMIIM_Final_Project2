@@ -445,7 +445,9 @@ function renderRun(container, run) {
         if (!run.stop) {
             container.append(node("p", source.verified_title ? "Карточка найдена у источника." : "Заголовок карточки не удалось подтвердить."));
         }
-        container.append(sourceLink(source.source, source.url));
+        const reference = node("div");
+        reference.append(sourceLink(source.source, source.url));
+        container.append(reference);
     }
     const actions = node("div", "", "actions");
     if (editingCase) {

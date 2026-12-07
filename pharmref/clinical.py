@@ -209,11 +209,18 @@ def workflow(harness, response, question, prior_drug, prior_case, top_k, thresho
                          lambda result: {"gate": result.get("stop", "allowed"), "missing_fields": result["missing"]})
     if checked.get("stop"):
         if checked["stop"] == "unsupported_severe":
-            response["external_sources"] = [{
-                "source": "Клинические рекомендации № 301, разделы 3.1.3 и 3.1.4",
-                "url": "https://www.consultant.ru/document/cons_doc_LAW_484489/d3591e3913a07847397e36ca9dc269139dcfaa60/",
-                "verified_title": True,
-            }]
+            response["external_sources"] = [
+                {
+                    "source": "КР № 301, § 3.1.3. Тяжёлый эпизод без психотических симптомов (PDF)",
+                    "url": "https://webmed.irkutsk.ru/doc/pdf/kr301.pdf#page=28",
+                    "verified_title": True,
+                },
+                {
+                    "source": "КР № 301, § 3.1.4. Тяжёлый эпизод с психотическими симптомами (PDF)",
+                    "url": "https://webmed.irkutsk.ru/doc/pdf/kr301.pdf#page=29",
+                    "verified_title": True,
+                },
+            ]
         raise Stop("case_scope", checked["stop"])
     if checked["missing"]:
         response["case_missing"] = [MISSING[field] for field in checked["missing"]]

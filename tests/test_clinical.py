@@ -82,8 +82,13 @@ class ClinicalFlowTests(unittest.TestCase):
         result = run.advance(True, confirmed(run.advance(), severity="severe"))
         self.assertEqual(result["stop"]["reason"], "unsupported_severe")
         self.assertEqual(result["answer"], [])
-        self.assertIn("3.1.3", result["external_sources"][0]["source"])
-        self.assertFalse(any(row["tool"] == "find_treatment_options" for row in result["trace"]))
+        sources = result["external_sources"]
+        self.assertEqual(len(sources), 2)
+        for source, section, page in zip(sources, ("3.1.3", "3.1.4"), (28, 29)):
+            self.assertIn(section, source["source"])
+            self.assertEqual(source["url"], f"https://webmed.irkutsk.ru/doc/pdf/kr301.pdf#page={page}")
+        self.assertFalse(any(row["tool"] in {"find_treatment_options", "check_medication_constraints"}
+                             for row in result["trace"]))
 
     def test_review_branch_requires_confirmation_before_showing_switch_options(self):
         run = self.harness.start_assistant(REVIEW)
